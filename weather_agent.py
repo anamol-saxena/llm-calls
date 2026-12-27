@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 load_dotenv()
 
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen")
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
@@ -100,8 +100,11 @@ def get_weather(city: str) -> dict[str, Any]:
     }
 
 
-def get_weather_report(city_query: str) -> WeatherReport:
-    """Ask Gemini to fetch weather via the get_weather tool and return structured output."""
+def get_weather_report(city_query: str | None = None) -> WeatherReport:
+    """Ask Gemini to fetch weather via the get_weather tool and return structured output.
+
+    If city_query is None, the model picks a random city using its own knowledge.
+    """
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key or api_key == "your_gemini_api_key_here":
         raise RuntimeError(
@@ -109,10 +112,17 @@ def get_weather_report(city_query: str) -> WeatherReport:
         )
 
     client = genai.Client(api_key=api_key)
-    prompt = (
-        f"Get the current weather for {city_query} using the get_weather tool, "
-        "then return the structured weather report."
-    )
+    if city_query:
+        prompt = (
+            f"Get the current weather for {city_query} using the get_weather tool, "
+            "then return the structured weather report."
+        )
+    else:
+        prompt = (
+            "Pick a random real city anywhere in the world using your own knowledge "
+            "(vary your choice each time, not just Tokyo or London), call the "
+            "get_weather tool for that city, and then return the structured weather report."
+        )
 
     contents: list[types.Content] = [
         types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
@@ -127,6 +137,7 @@ def get_weather_report(city_query: str) -> WeatherReport:
             automatic_function_calling=types.AutomaticFunctionCallingConfig(
                 disable=True
             ),
+            temperature=1.0 if city_query is None else None,
         ),
     )
 
@@ -143,7 +154,7 @@ def get_weather_report(city_query: str) -> WeatherReport:
             tool_parts.append(
                 types.Part.from_function_response(name=call.name, response=result)
             )
-        contents.append(types.Content(role="tool", parts=tool_parts))
+        contents.append(types.Content(role="user", parts=tool_parts))
 
     # Step 2: Request the final structured JSON output matching WeatherReport.
     final_response = client.models.generate_content(
@@ -159,6 +170,6 @@ def get_weather_report(city_query: str) -> WeatherReport:
 
 
 if __name__ == "__main__":
-    target_city = " ".join(sys.argv[1:]).strip() or "Tokyo"
+    target_city = " ".join(sys.argv[1:]).strip() or None
     report = get_weather_report(target_city)
     print(report.model_dump_json(indent=2))

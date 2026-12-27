@@ -4,8 +4,9 @@ Gemini API weather tool example using Open-Meteo and Pydantic structured output.
 
 ## Setup
 
-1. Install dependencies:
+1. Activate the virtual environment and install dependencies (already set up in `.venv`):
    ```bash
+   source .venv/bin/activate
    pip install -r requirements.txt
    ```
 2. Set your Gemini API key in `.env` (already ignored by `.gitignore`):
@@ -15,8 +16,14 @@ Gemini API weather tool example using Open-Meteo and Pydantic structured output.
 
 ## Usage
 
+Pick a random city via the model:
 ```bash
-python weather_agent.py "San Francisco"
+python3 weather_agent.py
+```
+
+Or specify a city:
+```bash
+python3 weather_agent.py "San Francisco"
 ```
 
 ### Expected Output Schema
