@@ -26,6 +26,12 @@ Or specify a city:
 python3 weather_agent.py "San Francisco"
 ```
 
+### Travel Itinerary (Pydantic Structured Output)
+Generate a random travel itinerary with no input:
+```bash
+python3 travel_itinerary.py
+```
+
 ### Expected Output Schema
 ```json
 {

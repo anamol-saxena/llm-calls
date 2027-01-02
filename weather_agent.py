@@ -1,5 +1,6 @@
 """Gemini-powered weather lookup using Open-Meteo as a function-calling tool."""
 
+import logging
 import os
 import sys
 from typing import Any
@@ -11,6 +12,13 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 load_dotenv()
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger(__name__)
 
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen")
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
@@ -59,6 +67,7 @@ class WeatherReport(BaseModel):
     weather_summary: str = Field(
         description="Concise human-friendly summary of the current weather"
     )
+    fun_fact: str = Field(description = "fun fact about the city")
 
 
 def get_weather(city: str) -> dict[str, Any]:
@@ -70,6 +79,7 @@ def get_weather(city: str) -> dict[str, Any]:
     Returns:
         Dictionary with temperature_c (float), condition (str), and humidity (int).
     """
+    logger.info("Fetching weather for city=%r from Open-Meteo", city)
     with httpx.Client(timeout=10.0) as http:
         geo_resp = http.get(
             GEOCODING_URL,
@@ -81,6 +91,12 @@ def get_weather(city: str) -> dict[str, Any]:
             raise ValueError(f"Could not find coordinates for city: {city!r}")
 
         location = results[0]
+        logger.info(
+            "Geocoded %r -> lat=%s, lon=%s",
+            city,
+            location["latitude"],
+            location["longitude"],
+        )
         forecast_resp = http.get(
             FORECAST_URL,
             params={
@@ -93,11 +109,13 @@ def get_weather(city: str) -> dict[str, Any]:
         current = forecast_resp.json()["current"]
 
     weather_code = int(current["weather_code"])
-    return {
+    weather_data = {
         "temperature_c": float(current["temperature_2m"]),
         "condition": WMO_WEATHER_CODES.get(weather_code, f"Weather code {weather_code}"),
         "humidity": int(current["relative_humidity_2m"]),
     }
+    logger.info("Open-Meteo response for %r: %s", city, weather_data)
+    return weather_data
 
 
 def get_weather_report(city_query: str | None = None) -> WeatherReport:
@@ -129,6 +147,11 @@ def get_weather_report(city_query: str | None = None) -> WeatherReport:
     ]
 
     # Step 1: Let Gemini invoke the get_weather tool.
+    logger.info(
+        "Calling Gemini model=%s (mode=%s)",
+        GEMINI_MODEL,
+        f"city={city_query!r}" if city_query else "random_city",
+    )
     tool_response = client.models.generate_content(
         model=GEMINI_MODEL,
         contents=contents,
@@ -147,6 +170,7 @@ def get_weather_report(city_query: str | None = None) -> WeatherReport:
     if tool_response.function_calls:
         tool_parts: list[types.Part] = []
         for call in tool_response.function_calls:
+            logger.info("Gemini requested tool %s(%s)", call.name, call.args)
             if call.name == "get_weather":
                 result = get_weather(**call.args)
             else:
@@ -157,6 +181,7 @@ def get_weather_report(city_query: str | None = None) -> WeatherReport:
         contents.append(types.Content(role="user", parts=tool_parts))
 
     # Step 2: Request the final structured JSON output matching WeatherReport.
+    logger.info("Requesting structured WeatherReport from Gemini model=%s", GEMINI_MODEL)
     final_response = client.models.generate_content(
         model=GEMINI_MODEL,
         contents=contents,
@@ -166,7 +191,9 @@ def get_weather_report(city_query: str | None = None) -> WeatherReport:
         ),
     )
 
-    return WeatherReport.model_validate_json(final_response.text)
+    report = WeatherReport.model_validate_json(final_response.text)
+    logger.info("Completed WeatherReport for city=%r", report.city)
+    return report
 
 
 if __name__ == "__main__":
